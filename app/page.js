@@ -5,6 +5,12 @@ import Mascot from "../components/Mascot";
 import HoloPanel from "../components/HoloPanel";
 import BootScreen from "../components/BootScreen";
 
+const AGENT_PROVIDERS = {
+  openrouter: { label: "OpenRouter", model: "google/gemini-2.5-flash", url: "openrouter.ai/keys", keyLabel: "OpenRouter key" },
+  "ollama-cloud": { label: "Ollama Cloud", model: "gpt-oss:120b", url: "ollama.com/settings", keyLabel: "Ollama Cloud key" },
+  nvidia: { label: "NVIDIA NIM", model: "nvidia/llama-3.3-nemotron-super-49b-v1.5", url: "build.nvidia.com", keyLabel: "NVIDIA key" },
+};
+
 const CHIPS = [
   "There's a tornado near my city!",
   "Show me the stars at warp speed",
@@ -26,6 +32,8 @@ export default function Home() {
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("nousresearch/hermes-3-llama-3.1-405b:free");
   const [backend, setBackend] = useState("direct");       // "direct" | "agent"
+  const [agentProvider, setAgentProvider] = useState("openrouter");
+  const [agentKey, setAgentKey] = useState("");
   const [agentModel, setAgentModel] = useState("google/gemini-2.5-flash");
   const [voiceOut, setVoiceOut] = useState(true);
   const [listening, setListening] = useState(false);
@@ -37,6 +45,8 @@ export default function Home() {
     setApiKey(localStorage.getItem("ferris-key") || "");
     setModel(localStorage.getItem("ferris-model") || "nousresearch/hermes-3-llama-3.1-405b:free");
     setBackend(localStorage.getItem("ferris-backend") || "direct");
+    setAgentProvider(localStorage.getItem("ferris-agent-provider") || "openrouter");
+    setAgentKey(localStorage.getItem("ferris-agent-key") || "");
     setAgentModel(localStorage.getItem("ferris-agent-model") || "google/gemini-2.5-flash");
     setVoiceOut(localStorage.getItem("ferris-voice") !== "off");
     const tick = () => setClock(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
@@ -78,6 +88,8 @@ export default function Home() {
           backend,
           apiKey,
           model: backend === "agent" ? agentModel : model,
+          provider: agentProvider,
+          agentApiKey: agentKey,
         }),
       });
       const data = await resp.json();
@@ -123,6 +135,8 @@ export default function Home() {
     localStorage.setItem("ferris-key", apiKey);
     localStorage.setItem("ferris-model", model);
     localStorage.setItem("ferris-backend", backend);
+    localStorage.setItem("ferris-agent-provider", agentProvider);
+    localStorage.setItem("ferris-agent-key", agentKey);
     localStorage.setItem("ferris-agent-model", agentModel);
     localStorage.setItem("ferris-voice", voiceOut ? "on" : "off");
     setSettingsOpen(false);
@@ -219,10 +233,20 @@ export default function Home() {
 
             {backend === "agent" ? (
               <>
-                <label>Agent model (must support tools + 64K context)
-                  <input value={agentModel} onChange={(e) => setAgentModel(e.target.value)} placeholder="google/gemini-2.5-flash" />
+                <label>Provider
+                  <select value={agentProvider} onChange={(e) => { const p = e.target.value; setAgentProvider(p); setAgentModel(AGENT_PROVIDERS[p].model); }}>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="ollama-cloud">Ollama Cloud</option>
+                    <option value="nvidia">NVIDIA NIM</option>
+                  </select>
                 </label>
-                <p className="note">Ferris runs your locally-installed <b>Hermes Agent</b> (`hermes -z`) with its own tools, skills, and memory — using Hermes&rsquo;s own OpenRouter credentials. Replies take longer (the agent loads context each turn). No key needed here.</p>
+                <label>{AGENT_PROVIDERS[agentProvider].keyLabel}
+                  <input type="password" value={agentKey} onChange={(e) => setAgentKey(e.target.value)} placeholder={"key from " + AGENT_PROVIDERS[agentProvider].url} />
+                </label>
+                <label>Agent model (needs tool support + 64K context)
+                  <input value={agentModel} onChange={(e) => setAgentModel(e.target.value)} placeholder={AGENT_PROVIDERS[agentProvider].model} />
+                </label>
+                <p className="note">Ferris runs your locally-installed <b>Hermes Agent</b> (`hermes -z`) through <b>{AGENT_PROVIDERS[agentProvider].label}</b>, passing this key to the agent. Leave the key blank to use whatever Hermes already has stored. Replies take longer (the agent loads its context each turn).</p>
               </>
             ) : (
               <>

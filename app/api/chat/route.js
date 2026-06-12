@@ -183,7 +183,7 @@ export async function POST(req) {
     const convo = history.map((m) => `${m.role === "user" ? "Juan" : "Ferris"}: ${m.content}`).join("\n");
     // Hermes just answers as Ferris in plain text — no projector/mood/JSON talk.
     const prompt = `${FERRIS_AGENT_PERSONA}\n\nConversation so far:\n${convo}\n\nFerris:`;
-    const r = await askHermesAgent(prompt, body.model);
+    const r = await askHermesAgent(prompt, { provider: body.provider, model: body.model, apiKey: body.agentApiKey });
     if (!r.ok) {
       return Response.json({ say: "My local Hermes agent hit a snag: " + r.error, mood: "alert", hologram: null, steps: ["asked the local Hermes agent"] });
     }

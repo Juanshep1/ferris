@@ -24,9 +24,13 @@ In ⚙ settings, pick FERRIS's **Brain**:
   [Hermes Agent](https://github.com/NousResearch/hermes-agent)** installed on
   this machine (`hermes -z` one-shot), so the real self-improving agent — with
   its own tools, skills, and memory — answers, and FERRIS shapes the reply into
-  holograms. Requires Hermes installed (`~/.local/bin/hermes`) and a tool-capable
-  model (default `google/gemini-2.5-flash` via Hermes's own OpenRouter creds).
-  Replies are slower because the agent loads its context each turn.
+  holograms. Pick the **provider** in settings — **OpenRouter**, **Ollama Cloud**,
+  or **NVIDIA NIM** — give it a key, and a tool-capable, 64K+ context model
+  (defaults: `google/gemini-2.5-flash`, `gpt-oss:120b`, `nvidia/llama-3.3-nemotron-super-49b-v1.5`).
+  The key you enter is passed straight to the Hermes subprocess via that
+  provider's env var (`OPENROUTER_API_KEY` / `OLLAMA_API_KEY` / `NVIDIA_API_KEY`);
+  leave it blank to use whatever Hermes already has stored. Replies are slower
+  because the agent loads its context each turn.
 
 The bridge is `lib/hermesAgent.js`; the route picks the brain from `backend`.
 
