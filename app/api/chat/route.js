@@ -84,7 +84,10 @@ export async function POST(req) {
         tools: TOOLS, tool_choice: "auto", messages,
       });
       if (data.error) {
-        if (step === 0 && looksLikeNoTools(data.error)) return await fallback(key, model, history);
+        // If the very first agent call fails for ANY reason (a free model that
+        // can't do tools often returns a vague error), drop to the no-tools
+        // path so Ferris still works.
+        if (step === 0) return await fallback(key, model, history);
         throw new Error(data.error.message || "provider error");
       }
       const msg = data.choices?.[0]?.message;
@@ -119,8 +122,8 @@ export async function POST(req) {
       steps: ctx.steps,
     });
   } catch (err) {
-    if (looksLikeNoTools(err)) return await fallback(key, model, history);
-    return Response.json({ say: "My uplink hiccuped: " + String(err.message || err), mood: "alert", hologram: null });
+    // any failure during the agent loop — try once more without tools
+    return await fallback(key, model, history);
   }
 }
 
