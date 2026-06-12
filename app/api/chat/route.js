@@ -5,7 +5,7 @@
 // keeps going until it gives a final spoken answer. If the chosen model can't
 // do tool-calling, we fall back to a single structured reply.
 
-import { FERRIS_SYSTEM, JSON_FALLBACK } from "../../../lib/prompt";
+import { FERRIS_SYSTEM, JSON_FALLBACK, FERRIS_AGENT_PERSONA } from "../../../lib/prompt";
 import { TOOLS, runTool, HOLO_TYPES } from "../../../lib/tools";
 import { askHermesAgent } from "../../../lib/hermesAgent";
 
@@ -54,6 +54,41 @@ function sniffHologram(text) {
   return null;
 }
 
+// Richer chooser for agent mode: looks at the user's request AND Ferris's reply
+// and picks a hologram (including building a chart from any numbers mentioned).
+function deriveHologram(userText, replyText) {
+  const t = (userText + " " + replyText).toLowerCase();
+
+  if (/chart|graph|plot|\bbar(s)?\b|compare|stats|hours|data\b/.test(t)) {
+    const nums = (userText.match(/-?\d+(?:\.\d+)?/g) || []).map(Number).filter((n) => isFinite(n)).slice(0, 8);
+    if (nums.length >= 2) {
+      return { type: "chart", title: "the numbers", data: { labels: nums.map((_, i) => "#" + (i + 1)), values: nums } };
+    }
+  }
+  if (/tornado|twister|cyclone/.test(t)) {
+    const place = (userText.match(/(?:in|over|near)\s+([A-Z][a-zA-Z .'-]+)/) || [])[1];
+    return { type: "tornado", title: place ? "tornado · " + place.trim() : "tornado", data: { intensity: 3, place } };
+  }
+  if (/hurricane|thunder|lightning|\bstorm\b|downpour/.test(t)) return { type: "storm", title: "storm", data: { lightning: true } };
+  if (/warp|hyperspace|light.?speed/.test(t)) return { type: "stars", title: "warp speed", data: { warp: true } };
+  if (/galaxy|cosmos|\bspace\b|\bstars?\b|nebula|universe/.test(t)) return { type: "stars", title: "deep space", data: { warp: /warp|fast|speed/.test(t) } };
+  if (/\bcube\b|3d|rotate|object|box/.test(t)) return { type: "cube", title: "object", data: {} };
+  if (/skyline|downtown|\bcity\b|buildings/.test(t)) return { type: "city", title: "city", data: {} };
+  if (/globe|earth|world|planet|country|map\b/.test(t)) return { type: "globe", title: "earth", data: {} };
+  if (/\bvanta\b|\bharbor\b|\bcode\b|program|function|\.va\b/.test(t)) {
+    return { type: "text", title: "vanta & harbor", data: { lines: ["VANTA  ☞  github.com/Juanshep1/vanta", "HARBOR ☞  github.com/Juanshep1/harbor", "try the IDE: /vanta/ide/"] } };
+  }
+  return null;
+}
+
+function deriveMood(text) {
+  const t = text.toLowerCase();
+  if (/tornado|hurricane|storm|danger|emergency|warning|alert|evacuat|error|broke|wrong/.test(t)) return "alert";
+  if (/warp|space|galaxy|game|awesome|amazing|wow|cool|let'?s go|launch|excited|love/.test(t)) return "excited";
+  if (/\?$|how (do|can|to)|explain|why|what is|think|hmm|not sure/.test(t)) return "thinking";
+  return "happy";
+}
+
 function looksLikeNoTools(err) {
   const m = (err?.message || "").toLowerCase();
   return /tool|function.?call|not support|no endpoints/.test(m);
@@ -69,16 +104,23 @@ export async function POST(req) {
   // FERRIS hands the conversation to the real installed Hermes agent, which
   // reasons with its own tools/skills/memory, then we shape its reply.
   if (body.backend === "agent") {
+    const userText = history.at(-1)?.content || "";
     const convo = history.map((m) => `${m.role === "user" ? "Juan" : "Ferris"}: ${m.content}`).join("\n");
-    const prompt = `${FERRIS_SYSTEM}${JSON_FALLBACK}\n\nIMPORTANT: You do NOT need any external tool to show a hologram — simply put the hologram object in your JSON reply and the holotable renders it automatically. Never say a projector is offline.\n\nConversation so far:\n${convo}\n\nNow reply as FERRIS with ONLY the JSON object — no other text, no markdown.`;
+    // Hermes just answers as Ferris in plain text — no projector/mood/JSON talk.
+    const prompt = `${FERRIS_AGENT_PERSONA}\n\nConversation so far:\n${convo}\n\nFerris:`;
     const r = await askHermesAgent(prompt, body.model);
-    if (!r.ok) return Response.json({ say: "My local Hermes agent hit a snag: " + r.error, mood: "alert", hologram: null, steps: ["asked the local Hermes agent"] });
-    const parsed = extractJson(r.text);
-    if (parsed?.say) {
-      const h = parsed.hologram && HOLO_TYPES.includes(parsed.hologram.type) ? parsed.hologram : null;
-      return Response.json({ say: parsed.say, mood: parsed.mood || "happy", hologram: h, steps: ["thought it through with the local Hermes agent"] });
+    if (!r.ok) {
+      return Response.json({ say: "My local Hermes agent hit a snag: " + r.error, mood: "alert", hologram: null, steps: ["asked the local Hermes agent"] });
     }
-    return Response.json({ say: r.text.slice(0, 1200) || "…I blanked.", mood: "thinking", hologram: sniffHologram(r.text + " " + (history.at(-1)?.content || "")), steps: ["thought it through with the local Hermes agent"] });
+    const say = (r.text || "").trim() || "…";
+    // FERRIS chooses the visuals from what was actually said — so the holotable
+    // lights up without Hermes ever needing a "projector tool".
+    return Response.json({
+      say,
+      mood: deriveMood(userText + " " + say),
+      hologram: deriveHologram(userText, say),
+      steps: ["thought it through with the local Hermes agent"],
+    });
   }
 
   const key = body.apiKey || process.env.OPENROUTER_API_KEY;
