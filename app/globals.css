@@ -1,0 +1,219 @@
+/* FERRIS — holographic dashboard */
+
+:root {
+  --bg: #05070d;
+  --panel: #0a0f1c;
+  --panel2: #0e1526;
+  --line: #16243d;
+  --cyan: #35e8ff;
+  --cyan-dim: rgba(53, 232, 255, 0.35);
+  --ink: #d9f3f8;
+  --muted: #5d7794;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  font: 14px/1.5 var(--sans);
+  background:
+    radial-gradient(900px 500px at 70% -10%, #0a1a30 0%, transparent 60%),
+    radial-gradient(700px 500px at 10% 110%, #081427 0%, transparent 55%),
+    var(--bg);
+  overflow-x: hidden;
+}
+
+/* faint grid floor */
+body::before {
+  content: "";
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(53,232,255,0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(53,232,255,0.04) 1px, transparent 1px);
+  background-size: 44px 44px;
+  pointer-events: none;
+}
+
+/* ---------------- boot ---------------- */
+.boot {
+  position: fixed; inset: 0; z-index: 50;
+  background: var(--bg);
+  display: grid; place-items: center;
+  transition: opacity .6s;
+}
+.boot.fade { opacity: 0; }
+.boot pre {
+  font: 15px/2 var(--mono);
+  color: var(--cyan);
+  text-shadow: 0 0 12px var(--cyan-dim);
+}
+.cursor { animation: blink 0.8s infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* ---------------- layout ---------------- */
+.dash { max-width: 1340px; margin: 0 auto; padding: 18px 22px 30px; }
+
+.dash-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 6px 4px 16px;
+}
+.logo {
+  font: 700 22px var(--mono);
+  letter-spacing: 8px;
+  color: var(--cyan);
+  text-shadow: 0 0 18px var(--cyan-dim);
+}
+.head-meta { display: flex; align-items: center; gap: 14px; }
+.clock { font: 15px var(--mono); color: var(--muted); }
+.pill {
+  font: 700 10.5px var(--mono); letter-spacing: 1px;
+  border: 1px solid var(--line); border-radius: 999px;
+  padding: 4px 12px; color: var(--muted);
+}
+.pill.ok { color: #5fd38a; border-color: rgba(95, 211, 138, .4); }
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: 250px 1fr 340px;
+  gap: 16px;
+}
+@media (max-width: 1020px) { .dash-grid { grid-template-columns: 1fr; } }
+
+/* ---------------- left: mascot + systems ---------------- */
+.mascot-card, .sys-card, .holo-wrap, .log, .ask {
+  background: linear-gradient(180deg, var(--panel) 0%, var(--panel2) 100%);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.mascot-card { padding: 14px 14px 6px; text-align: center; }
+.mascot { width: 180px; height: 200px; margin: 0 auto; animation: bob 3.4s ease-in-out infinite; }
+@keyframes bob { 50% { transform: translateY(-9px); } }
+.antenna-tip { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.hover-ring { animation: ringpulse 3.4s ease-in-out infinite; transform-origin: 100px 196px; }
+@keyframes ringpulse { 50% { transform: scale(0.86); opacity: 0.7; } }
+.mouth-talk rect { animation: talkbars 0.5s ease-in-out infinite; transform-origin: center; }
+.mouth-talk rect:nth-child(2) { animation-delay: 0.15s; }
+.mouth-talk rect:nth-child(3) { animation-delay: 0.3s; }
+@keyframes talkbars { 50% { transform: scaleY(0.45); } }
+.mascot-status { padding: 4px 0 10px; }
+.mascot-status b { display: block; font-size: 16px; letter-spacing: 1px; }
+.mascot-status span { color: var(--muted); font-size: 12.5px; }
+
+.sys-card { margin-top: 14px; padding: 14px; }
+.sys-title { font: 700 10.5px var(--mono); letter-spacing: 2px; color: var(--muted); margin-bottom: 10px; }
+.sys-row {
+  display: flex; align-items: center; gap: 9px;
+  font: 11.5px var(--mono);
+  padding: 5px 0; color: var(--ink);
+}
+.sys-state { margin-left: auto; color: var(--muted); font-size: 10px; }
+.led {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #233149;
+}
+.led.on { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); animation: ledpulse 2.2s infinite; }
+@keyframes ledpulse { 50% { opacity: 0.55; } }
+
+/* ---------------- center: holotable ---------------- */
+.holo-wrap { padding: 12px; }
+.holo-frame { position: relative; }
+.holo-frame canvas { width: 100%; height: auto; display: block; border-radius: 10px; background: rgba(3, 8, 16, 0.6); }
+.corner {
+  position: absolute; width: 22px; height: 22px;
+  border: 2px solid var(--cyan-dim);
+}
+.corner.tl { top: -2px; left: -2px; border-right: 0; border-bottom: 0; }
+.corner.tr { top: -2px; right: -2px; border-left: 0; border-bottom: 0; }
+.corner.bl { bottom: -2px; left: -2px; border-right: 0; border-top: 0; }
+.corner.br { bottom: -2px; right: -2px; border-left: 0; border-top: 0; }
+.holo-title {
+  text-align: center; padding-top: 10px;
+  font: 12px var(--mono); letter-spacing: 2px; color: var(--cyan);
+  opacity: 0.8; text-transform: uppercase;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; justify-content: center; }
+.chip {
+  background: var(--panel); color: var(--muted);
+  border: 1px solid var(--line); border-radius: 999px;
+  padding: 7px 14px; font-size: 12px; cursor: pointer;
+  transition: all .15s;
+}
+.chip:hover { color: var(--cyan); border-color: var(--cyan-dim); }
+
+/* ---------------- right: log + input ---------------- */
+.right { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.log {
+  flex: 1; min-height: 420px; max-height: 540px;
+  overflow-y: auto; padding: 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.log-empty { color: var(--muted); font-size: 13px; padding: 12px; }
+.bubble {
+  max-width: 94%; padding: 9px 13px; border-radius: 12px;
+  font-size: 13.5px; white-space: pre-wrap; word-break: break-word;
+}
+.bubble.you { align-self: flex-end; background: #14304a; border-bottom-right-radius: 4px; }
+.bubble.ferris {
+  align-self: flex-start;
+  background: rgba(53, 232, 255, 0.06);
+  border: 1px solid rgba(53, 232, 255, 0.18);
+  border-bottom-left-radius: 4px;
+}
+.bubble .tag {
+  display: block; font: 700 9px var(--mono);
+  letter-spacing: 2px; color: var(--cyan); opacity: 0.75;
+  margin-bottom: 4px;
+}
+.ask { display: flex; gap: 8px; padding: 10px; align-items: center; }
+.ask input {
+  flex: 1; background: transparent; border: 0; outline: none;
+  color: var(--ink); font: 14px var(--sans); padding: 8px 4px;
+}
+.send {
+  background: linear-gradient(135deg, #0e6f85, #15a9c4);
+  color: #fff; border: 0; border-radius: 9px;
+  padding: 9px 18px; font-weight: 700; cursor: pointer;
+}
+.send:disabled { opacity: 0.4; cursor: default; }
+.mic {
+  width: 38px; height: 38px; border-radius: 50%;
+  background: var(--panel2); border: 1px solid var(--line);
+  color: var(--ink); cursor: pointer; font-size: 15px;
+}
+.mic.live { border-color: #ff5470; color: #ff5470; animation: ledpulse 1s infinite; }
+.ghost {
+  background: transparent; border: 1px solid var(--line); color: var(--muted);
+  border-radius: 9px; padding: 7px 12px; cursor: pointer;
+}
+.ghost:hover { color: var(--cyan); border-color: var(--cyan-dim); }
+
+/* ---------------- modal ---------------- */
+.modal-back {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(2, 4, 9, 0.75); backdrop-filter: blur(4px);
+  display: grid; place-items: center;
+}
+.modal {
+  width: min(420px, 92vw);
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 16px; padding: 22px;
+}
+.modal h2 { margin: 0 0 12px; font-size: 17px; }
+.modal label { display: block; color: var(--muted); font-size: 12.5px; margin: 12px 0; }
+.modal input[type="password"], .modal select {
+  display: block; width: 100%; margin-top: 6px;
+  background: var(--bg); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 9px;
+  padding: 9px 12px; font: 13px var(--mono);
+}
+.modal label.row { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.modal .note { color: var(--muted); font-size: 12px; }
+.modal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+
+::-webkit-scrollbar { width: 9px; }
+::-webkit-scrollbar-thumb { background: #1b2c47; border-radius: 6px; }

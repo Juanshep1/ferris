@@ -1,0 +1,16 @@
+{
+  "name": "ferris",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FERRIS — a Jarvis-style desk assistant with a holographic display, powered by Hermes. Fluent in Vanta and Harbor.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "next": "^15.3.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

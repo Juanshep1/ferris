@@ -1,0 +1,230 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Mascot from "../components/Mascot";
+import HoloPanel from "../components/HoloPanel";
+import BootScreen from "../components/BootScreen";
+
+const CHIPS = [
+  "There's a tornado near my city!",
+  "Show me the stars at warp speed",
+  "Teach me some Vanta",
+  "How do I ship an app with Harbor?",
+  "Chart my week: 4, 7, 2, 9, 5 hours of coding",
+];
+
+export default function Home() {
+  const [booted, setBooted] = useState(false);
+  const [messages, setMessages] = useState([]);     // {role, content}
+  const [log, setLog] = useState([]);               // display log
+  const [mood, setMood] = useState("happy");
+  const [talking, setTalking] = useState(false);
+  const [hologram, setHologram] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [input, setInput] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [apiKey, setApiKey] = useState("");
+  const [model, setModel] = useState("nousresearch/hermes-3-llama-3.1-405b:free");
+  const [voiceOut, setVoiceOut] = useState(true);
+  const [listening, setListening] = useState(false);
+  const [clock, setClock] = useState("");
+  const logRef = useRef(null);
+  const recogRef = useRef(null);
+
+  useEffect(() => {
+    setApiKey(localStorage.getItem("ferris-key") || "");
+    setModel(localStorage.getItem("ferris-model") || "nousresearch/hermes-3-llama-3.1-405b:free");
+    setVoiceOut(localStorage.getItem("ferris-voice") !== "off");
+    const tick = () => setClock(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [log]);
+
+  function speak(text) {
+    if (!voiceOut || typeof speechSynthesis === "undefined") return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.slice(0, 400));
+    u.rate = 1.05;
+    u.pitch = 1.25;
+    u.onstart = () => setTalking(true);
+    u.onend = () => setTalking(false);
+    speechSynthesis.speak(u);
+  }
+
+  async function send(textArg) {
+    const text = (textArg ?? input).trim();
+    if (!text || busy) return;
+    setInput("");
+    setBusy(true);
+    setMood("thinking");
+    setLog((l) => [...l, { who: "you", text }]);
+    const nextMessages = [...messages, { role: "user", content: text }];
+    setMessages(nextMessages);
+    try {
+      const resp = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: nextMessages, apiKey, model }),
+      });
+      const data = await resp.json();
+      const say = data.say || "…";
+      setLog((l) => [...l, { who: "ferris", text: say }]);
+      setMessages((m) => [...m, { role: "assistant", content: data.raw || JSON.stringify(data) }]);
+      setMood(data.mood || "happy");
+      if (data.hologram) setHologram({ ...data.hologram, _k: Date.now() });
+      speak(say);
+    } catch (err) {
+      setLog((l) => [...l, { who: "ferris", text: "Connection glitch: " + err.message }]);
+      setMood("alert");
+    }
+    setBusy(false);
+  }
+
+  function toggleMic() {
+    const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SR) { setLog((l) => [...l, { who: "ferris", text: "This browser doesn't support voice input — try Chrome or Edge." }]); return; }
+    if (listening) {
+      recogRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const r = new SR();
+    recogRef.current = r;
+    r.lang = "en-US";
+    r.interimResults = false;
+    r.onresult = (e) => {
+      const text = e.results[0][0].transcript;
+      setListening(false);
+      send(text);
+    };
+    r.onerror = () => setListening(false);
+    r.onend = () => setListening(false);
+    setListening(true);
+    setMood("excited");
+    r.start();
+  }
+
+  function saveSettings() {
+    localStorage.setItem("ferris-key", apiKey);
+    localStorage.setItem("ferris-model", model);
+    localStorage.setItem("ferris-voice", voiceOut ? "on" : "off");
+    setSettingsOpen(false);
+  }
+
+  if (!booted) return <BootScreen onDone={() => setBooted(true)} />;
+
+  return (
+    <main className="dash">
+      <header className="dash-head">
+        <div className="logo">F E R R I S</div>
+        <div className="head-meta">
+          <span className="clock">{clock}</span>
+          <span className={`pill ${apiKey ? "ok" : ""}`}>{apiKey ? "HERMES LINKED" : "NO KEY"}</span>
+          <button className="ghost" onClick={() => setSettingsOpen(true)}>⚙</button>
+        </div>
+      </header>
+
+      <div className="dash-grid">
+        <section className="left">
+          <div className="mascot-card">
+            <Mascot mood={mood} talking={talking || busy} />
+            <div className="mascot-status">
+              <b>Ferris</b>
+              <span>{busy ? "thinking…" : listening ? "listening…" : `feeling ${mood}`}</span>
+            </div>
+          </div>
+          <div className="sys-card">
+            <div className="sys-title">CORE SYSTEMS</div>
+            <Sys label="HERMES UPLINK" on={!!apiKey} />
+            <Sys label="VANTA MODULE" on />
+            <Sys label="HARBOR MODULE" on />
+            <Sys label="HOLOTABLE" on />
+            <Sys label="VOICE" on={voiceOut} />
+          </div>
+        </section>
+
+        <section className="center">
+          <HoloPanel hologram={hologram} />
+          <div className="chips">
+            {CHIPS.map((c) => (
+              <button key={c} className="chip" onClick={() => send(c)}>{c}</button>
+            ))}
+          </div>
+        </section>
+
+        <section className="right">
+          <div className="log" ref={logRef}>
+            {log.length === 0 && (
+              <div className="log-empty">
+                Say hi to Ferris — type below or tap the mic.<br /><br />
+                Mention a <b>tornado</b>, ask for a <b>chart</b>, or ask him to
+                write some <b>Vanta</b>.
+              </div>
+            )}
+            {log.map((m, i) => (
+              <div key={i} className={`bubble ${m.who}`}>
+                {m.who === "ferris" && <span className="tag">FERRIS</span>}
+                {m.text}
+              </div>
+            ))}
+          </div>
+          <form className="ask" onSubmit={(e) => { e.preventDefault(); send(); }}>
+            <button type="button" className={`mic ${listening ? "live" : ""}`} onClick={toggleMic} title="Talk to Ferris">
+              {listening ? "●" : "🎙"}
+            </button>
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={busy ? "Ferris is thinking…" : "Ask Ferris anything…"}
+              disabled={busy}
+            />
+            <button className="send" disabled={busy || !input.trim()}>Send</button>
+          </form>
+        </section>
+      </div>
+
+      {settingsOpen && (
+        <div className="modal-back" onClick={(e) => e.target.classList.contains("modal-back") && setSettingsOpen(false)}>
+          <div className="modal">
+            <h2>Ferris settings</h2>
+            <label>OpenRouter API key
+              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-or-…  (openrouter.ai/keys)" />
+            </label>
+            <label>Hermes model
+              <select value={model} onChange={(e) => setModel(e.target.value)}>
+                <option value="nousresearch/hermes-3-llama-3.1-405b:free">Hermes 3 405B — FREE</option>
+                <option value="nousresearch/hermes-4-70b">Hermes 4 70B</option>
+                <option value="nousresearch/hermes-4-405b">Hermes 4 405B</option>
+                <option value="nousresearch/hermes-3-llama-3.1-70b">Hermes 3 70B</option>
+              </select>
+            </label>
+            <label className="row">
+              <input type="checkbox" checked={voiceOut} onChange={(e) => setVoiceOut(e.target.checked)} />
+              Ferris speaks out loud
+            </label>
+            <p className="note">Your key stays in this browser and is only used to call OpenRouter. The free Hermes model costs nothing.</p>
+            <div className="actions">
+              <button className="send" onClick={saveSettings}>Save</button>
+              <button className="ghost" onClick={() => setSettingsOpen(false)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function Sys({ label, on }) {
+  return (
+    <div className="sys-row">
+      <span className={`led ${on ? "on" : ""}`} />
+      <span>{label}</span>
+      <span className="sys-state">{on ? "ONLINE" : "OFF"}</span>
+    </div>
+  );
+}
