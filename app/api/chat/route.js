@@ -104,30 +104,48 @@ function extractSubject(t) {
   return s.length > 1 && s.length < 60 ? s : "";
 }
 
-async function generateSketch(subject, key) {
-  if (!key || !subject) return null;
-  const sys = `You are a holographic sketch artist for a Star Wars-style cyan wireframe display. Draw the requested subject as simple, RECOGNIZABLE glowing line-art using primitives in a 100x100 box (origin top-left; x 0-100 to the right; y 0-100 downward). Center it around (50,50) and fill most of the box. Output ONLY compact JSON, no prose: {"ops":[...]}. Allowed primitives:
+const SKETCH_PRIMS = `Allowed primitives:
 {"op":"line","x":,"y":,"x2":,"y2":}
 {"op":"circle","x":,"y":,"r":}
 {"op":"ellipse","x":,"y":,"rx":,"ry":}
 {"op":"arc","x":,"y":,"r":,"start":DEG,"end":DEG}
 {"op":"poly","points":[x,y,x,y,...],"close":true}
 {"op":"dot","x":,"y":,"r":}
-{"op":"text","x":,"y":,"t":"label","size":}
-Use 14 to 45 primitives so it clearly resembles the subject.`;
+{"op":"text","x":,"y":,"t":"label","size":}`;
+
+async function sketchCall(key, messages) {
   try {
-    const data = await orFetch(key, {
-      model: "google/gemini-2.5-flash", max_tokens: 1700, temperature: 0.5,
-      messages: [{ role: "system", content: sys }, { role: "user", content: "Draw: " + subject }],
-    });
+    const data = await orFetch(key, { model: "google/gemini-2.5-flash", max_tokens: 3000, temperature: 0.45, messages });
     if (data.error) return null;
     const parsed = extractJson(data.choices?.[0]?.message?.content || "");
     const ops = parsed?.ops;
     if (!Array.isArray(ops) || !ops.length) return null;
-    return ops.slice(0, 90).filter((o) => o && typeof o === "object" && o.op);
+    return ops.slice(0, 140).filter((o) => o && typeof o === "object" && o.op);
   } catch {
     return null;
   }
+}
+
+async function generateSketch(subject, key) {
+  if (!key || !subject) return null;
+  const sys = `You are a holographic sketch artist for a Star Wars-style cyan wireframe display. Draw the requested subject as a RECOGNIZABLE, well-proportioned glowing line drawing using primitives in a 100x100 box (origin top-left; x 0-100 right; y 0-100 down). Center it around (50,50) and fill most of the box. Build it in layers: overall silhouette, then major parts, then defining details (eyes, edges, texture lines). Output ONLY compact JSON, no prose: {"ops":[...]}. ${SKETCH_PRIMS}
+Use 30 to 75 primitives so the subject is clearly identifiable.`;
+
+  const first = await sketchCall(key, [
+    { role: "system", content: sys },
+    { role: "user", content: "Draw: " + subject },
+  ]);
+  if (!first) return null;
+
+  // Refine pass: hand the draft back and ask for sharper proportions + detail.
+  const refined = await sketchCall(key, [
+    { role: "system", content: sys },
+    { role: "user", content: "Draw: " + subject },
+    { role: "assistant", content: JSON.stringify({ ops: first }) },
+    { role: "user", content: `Improve this sketch of "${subject}": fix the proportions, make it clearly recognizable, and add detail lines. Return the COMPLETE updated drawing as {"ops":[...]} only — 40 to 90 primitives.` },
+  ]);
+
+  return refined && refined.length >= first.length * 0.7 ? refined : first;
 }
 
 // Built-in animated holograms first; otherwise, if it's a visual request,
