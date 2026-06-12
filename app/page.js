@@ -25,6 +25,8 @@ export default function Home() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState("nousresearch/hermes-3-llama-3.1-405b:free");
+  const [backend, setBackend] = useState("direct");       // "direct" | "agent"
+  const [agentModel, setAgentModel] = useState("google/gemini-2.5-flash");
   const [voiceOut, setVoiceOut] = useState(true);
   const [listening, setListening] = useState(false);
   const [clock, setClock] = useState("");
@@ -34,6 +36,8 @@ export default function Home() {
   useEffect(() => {
     setApiKey(localStorage.getItem("ferris-key") || "");
     setModel(localStorage.getItem("ferris-model") || "nousresearch/hermes-3-llama-3.1-405b:free");
+    setBackend(localStorage.getItem("ferris-backend") || "direct");
+    setAgentModel(localStorage.getItem("ferris-agent-model") || "google/gemini-2.5-flash");
     setVoiceOut(localStorage.getItem("ferris-voice") !== "off");
     const tick = () => setClock(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
     tick();
@@ -69,7 +73,12 @@ export default function Home() {
       const resp = await fetch("/api/chat", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ messages: nextMessages, apiKey, model }),
+        body: JSON.stringify({
+          messages: nextMessages,
+          backend,
+          apiKey,
+          model: backend === "agent" ? agentModel : model,
+        }),
       });
       const data = await resp.json();
       const say = data.say || "…";
@@ -113,6 +122,8 @@ export default function Home() {
   function saveSettings() {
     localStorage.setItem("ferris-key", apiKey);
     localStorage.setItem("ferris-model", model);
+    localStorage.setItem("ferris-backend", backend);
+    localStorage.setItem("ferris-agent-model", agentModel);
     localStorage.setItem("ferris-voice", voiceOut ? "on" : "off");
     setSettingsOpen(false);
   }
@@ -125,7 +136,9 @@ export default function Home() {
         <div className="logo">F E R R I S</div>
         <div className="head-meta">
           <span className="clock">{clock}</span>
-          <span className={`pill ${apiKey ? "ok" : ""}`}>{apiKey ? "HERMES LINKED" : "NO KEY"}</span>
+          <span className={`pill ${backend === "agent" || apiKey ? "ok" : ""}`}>
+            {backend === "agent" ? "HERMES AGENT" : apiKey ? "HERMES LINKED" : "NO KEY"}
+          </span>
           <button className="ghost" onClick={() => setSettingsOpen(true)}>⚙</button>
         </div>
       </header>
@@ -197,22 +210,41 @@ export default function Home() {
         <div className="modal-back" onClick={(e) => e.target.classList.contains("modal-back") && setSettingsOpen(false)}>
           <div className="modal">
             <h2>Ferris settings</h2>
-            <label>OpenRouter API key
-              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-or-…  (openrouter.ai/keys)" />
-            </label>
-            <label>Hermes model
-              <select value={model} onChange={(e) => setModel(e.target.value)}>
-                <option value="nousresearch/hermes-3-llama-3.1-405b:free">Hermes 3 405B — FREE</option>
-                <option value="nousresearch/hermes-4-70b">Hermes 4 70B</option>
-                <option value="nousresearch/hermes-4-405b">Hermes 4 405B</option>
-                <option value="nousresearch/hermes-3-llama-3.1-70b">Hermes 3 70B</option>
+            <label>Brain
+              <select value={backend} onChange={(e) => setBackend(e.target.value)}>
+                <option value="direct">Direct — call a model via OpenRouter</option>
+                <option value="agent">Local Hermes Agent — the real installed agent</option>
               </select>
             </label>
+
+            {backend === "agent" ? (
+              <>
+                <label>Agent model (must support tools + 64K context)
+                  <input value={agentModel} onChange={(e) => setAgentModel(e.target.value)} placeholder="google/gemini-2.5-flash" />
+                </label>
+                <p className="note">Ferris runs your locally-installed <b>Hermes Agent</b> (`hermes -z`) with its own tools, skills, and memory — using Hermes&rsquo;s own OpenRouter credentials. Replies take longer (the agent loads context each turn). No key needed here.</p>
+              </>
+            ) : (
+              <>
+                <label>OpenRouter API key
+                  <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-or-…  (openrouter.ai/keys)" />
+                </label>
+                <label>Model
+                  <select value={model} onChange={(e) => setModel(e.target.value)}>
+                    <option value="nousresearch/hermes-3-llama-3.1-405b:free">Hermes 3 405B — FREE</option>
+                    <option value="nousresearch/hermes-4-70b">Hermes 4 70B</option>
+                    <option value="nousresearch/hermes-4-405b">Hermes 4 405B</option>
+                    <option value="nousresearch/hermes-3-llama-3.1-70b">Hermes 3 70B</option>
+                  </select>
+                </label>
+                <p className="note">Your key stays in this browser and is only used to call OpenRouter.</p>
+              </>
+            )}
+
             <label className="row">
               <input type="checkbox" checked={voiceOut} onChange={(e) => setVoiceOut(e.target.checked)} />
               Ferris speaks out loud
             </label>
-            <p className="note">Your key stays in this browser and is only used to call OpenRouter. The free Hermes model costs nothing.</p>
             <div className="actions">
               <button className="send" onClick={saveSettings}>Save</button>
               <button className="ghost" onClick={() => setSettingsOpen(false)}>Close</button>

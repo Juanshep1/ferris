@@ -14,6 +14,22 @@ plain-English programming language) and
 [Harbor](https://github.com/Juanshep1/harbor) (the container engine written in
 it) — ask him to write Vanta and he'll actually run it.
 
+## Two brains: built-in agent, or the real Hermes Agent
+
+In ⚙ settings, pick FERRIS's **Brain**:
+
+- **Direct** — FERRIS runs its own small tool-using agent loop against a model on
+  OpenRouter (the default; works anywhere).
+- **Local Hermes Agent** — FERRIS hands the conversation to the **actual
+  [Hermes Agent](https://github.com/NousResearch/hermes-agent)** installed on
+  this machine (`hermes -z` one-shot), so the real self-improving agent — with
+  its own tools, skills, and memory — answers, and FERRIS shapes the reply into
+  holograms. Requires Hermes installed (`~/.local/bin/hermes`) and a tool-capable
+  model (default `google/gemini-2.5-flash` via Hermes's own OpenRouter creds).
+  Replies are slower because the agent loads its context each turn.
+
+The bridge is `lib/hermesAgent.js`; the route picks the brain from `backend`.
+
 ## The agent's tools
 
 Hermes can call these in a reasoning loop (chaining them as needed), and you

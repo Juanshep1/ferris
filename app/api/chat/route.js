@@ -7,9 +7,10 @@
 
 import { FERRIS_SYSTEM, JSON_FALLBACK } from "../../../lib/prompt";
 import { TOOLS, runTool, HOLO_TYPES } from "../../../lib/tools";
+import { askHermesAgent } from "../../../lib/hermesAgent";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 160;
 
 const DEFAULT_MODEL = "nousresearch/hermes-3-llama-3.1-405b:free";
 const MAX_STEPS = 5;
@@ -62,6 +63,24 @@ export async function POST(req) {
   let body;
   try { body = await req.json(); } catch { return Response.json({ error: "bad request" }, { status: 400 }); }
 
+  const history = Array.isArray(body.messages) ? body.messages.slice(-16) : [];
+
+  // ---------------- backend: the LOCAL Hermes Agent ----------------
+  // FERRIS hands the conversation to the real installed Hermes agent, which
+  // reasons with its own tools/skills/memory, then we shape its reply.
+  if (body.backend === "agent") {
+    const convo = history.map((m) => `${m.role === "user" ? "Juan" : "Ferris"}: ${m.content}`).join("\n");
+    const prompt = `${FERRIS_SYSTEM}${JSON_FALLBACK}\n\nIMPORTANT: You do NOT need any external tool to show a hologram — simply put the hologram object in your JSON reply and the holotable renders it automatically. Never say a projector is offline.\n\nConversation so far:\n${convo}\n\nNow reply as FERRIS with ONLY the JSON object — no other text, no markdown.`;
+    const r = await askHermesAgent(prompt, body.model);
+    if (!r.ok) return Response.json({ say: "My local Hermes agent hit a snag: " + r.error, mood: "alert", hologram: null, steps: ["asked the local Hermes agent"] });
+    const parsed = extractJson(r.text);
+    if (parsed?.say) {
+      const h = parsed.hologram && HOLO_TYPES.includes(parsed.hologram.type) ? parsed.hologram : null;
+      return Response.json({ say: parsed.say, mood: parsed.mood || "happy", hologram: h, steps: ["thought it through with the local Hermes agent"] });
+    }
+    return Response.json({ say: r.text.slice(0, 1200) || "…I blanked.", mood: "thinking", hologram: sniffHologram(r.text + " " + (history.at(-1)?.content || "")), steps: ["thought it through with the local Hermes agent"] });
+  }
+
   const key = body.apiKey || process.env.OPENROUTER_API_KEY;
   const model = body.model || DEFAULT_MODEL;
   if (!key) {
@@ -72,7 +91,6 @@ export async function POST(req) {
     });
   }
 
-  const history = Array.isArray(body.messages) ? body.messages.slice(-16) : [];
   const ctx = { holograms: [], mood: null, steps: [] };
 
   // ---------------- agent loop with tools ----------------
