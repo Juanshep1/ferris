@@ -41,7 +41,10 @@ see each action it takes in the log:
 - **`run_vanta(code)`** — actually **executes Vanta** with the bundled
   interpreter and reads the real output. Sandboxed: file/shell builtins are
   blocked, with a 5-second timeout.
-- **`project_hologram(type, …)`** — puts something on the holotable.
+- **`project_hologram(type, …)`** — puts something on the holotable. Beyond the
+  built-in animated scenes (tornado, storm, stars, globe, city, chart, cube),
+  there's a **freeform `sketch`** type: ask for *anything* ("draw bugs bunny",
+  "show me a dragon") and the AI renders it live as glowing cyan wireframe art.
 - **`set_mood(mood)`** — sets Ferris's face.
 
 If a model can't do tool-calling, Ferris falls back to a single structured

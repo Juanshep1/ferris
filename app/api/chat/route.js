@@ -89,6 +89,63 @@ function deriveMood(text) {
   return "happy";
 }
 
+// ----- freeform holograms: Ferris draws ANY subject as wireframe line-art -----
+
+function isVisualRequest(t) {
+  return /\b(show|draw|sketch|render|picture|image|hologram|project|display|visuali[sz]e|see|look(s)? like)\b/i.test(t || "");
+}
+
+function extractSubject(t) {
+  let s = String(t || "").replace(/[?!.]+\s*$/, "").trim();
+  s = s.replace(/^(hey |ok |okay )?ferris[,:]?\s*/i, "");
+  s = s.replace(/\b(can you|could you|would you|please|i want to see|i wanna see|let me see|can i see|show me|show|draw|sketch|render|project|display|make|give me|a picture of|an image of|image of|picture of|hologram of|what does|look(s)? like)\b/gi, " ");
+  s = s.replace(/\b(me|us|the|a|an|of|on the holotable|on the table|on the screen|holotable|hologram|holo|please)\b/gi, " ");
+  s = s.replace(/\s+/g, " ").trim();
+  return s.length > 1 && s.length < 60 ? s : "";
+}
+
+async function generateSketch(subject, key) {
+  if (!key || !subject) return null;
+  const sys = `You are a holographic sketch artist for a Star Wars-style cyan wireframe display. Draw the requested subject as simple, RECOGNIZABLE glowing line-art using primitives in a 100x100 box (origin top-left; x 0-100 to the right; y 0-100 downward). Center it around (50,50) and fill most of the box. Output ONLY compact JSON, no prose: {"ops":[...]}. Allowed primitives:
+{"op":"line","x":,"y":,"x2":,"y2":}
+{"op":"circle","x":,"y":,"r":}
+{"op":"ellipse","x":,"y":,"rx":,"ry":}
+{"op":"arc","x":,"y":,"r":,"start":DEG,"end":DEG}
+{"op":"poly","points":[x,y,x,y,...],"close":true}
+{"op":"dot","x":,"y":,"r":}
+{"op":"text","x":,"y":,"t":"label","size":}
+Use 14 to 45 primitives so it clearly resembles the subject.`;
+  try {
+    const data = await orFetch(key, {
+      model: "google/gemini-2.5-flash", max_tokens: 1700, temperature: 0.5,
+      messages: [{ role: "system", content: sys }, { role: "user", content: "Draw: " + subject }],
+    });
+    if (data.error) return null;
+    const parsed = extractJson(data.choices?.[0]?.message?.content || "");
+    const ops = parsed?.ops;
+    if (!Array.isArray(ops) || !ops.length) return null;
+    return ops.slice(0, 90).filter((o) => o && typeof o === "object" && o.op);
+  } catch {
+    return null;
+  }
+}
+
+// Built-in animated holograms first; otherwise, if it's a visual request,
+// have the AI draw it freeform.
+async function chooseHologram(userText, replyText, key) {
+  const built = deriveHologram(userText, replyText);
+  if (built) return built;
+  if (isVisualRequest(userText)) {
+    const subject = extractSubject(userText);
+    if (subject) {
+      const ops = await generateSketch(subject, key);
+      if (ops) return { type: "sketch", title: subject, data: { ops } };
+      return { type: "text", title: subject, data: { lines: [subject.toUpperCase(), "(couldn't sketch this — needs a working OpenRouter key)"] } };
+    }
+  }
+  return null;
+}
+
 function looksLikeNoTools(err) {
   const m = (err?.message || "").toLowerCase();
   return /tool|function.?call|not support|no endpoints/.test(m);
@@ -113,12 +170,13 @@ export async function POST(req) {
       return Response.json({ say: "My local Hermes agent hit a snag: " + r.error, mood: "alert", hologram: null, steps: ["asked the local Hermes agent"] });
     }
     const say = (r.text || "").trim() || "…";
-    // FERRIS chooses the visuals from what was actually said — so the holotable
-    // lights up without Hermes ever needing a "projector tool".
+    // FERRIS chooses the visuals from what was actually said — built-in holograms
+    // for weather/space/data, and a freeform AI sketch for anything else.
+    const sketchKey = body.apiKey || process.env.OPENROUTER_API_KEY;
     return Response.json({
       say,
       mood: deriveMood(userText + " " + say),
-      hologram: deriveHologram(userText, say),
+      hologram: await chooseHologram(userText, say, sketchKey),
       steps: ["thought it through with the local Hermes agent"],
     });
   }
@@ -167,10 +225,11 @@ export async function POST(req) {
 
       // final answer
       const say = (msg.content || "").trim() || "Done!";
+      const userText = history.at(-1)?.content || "";
       return Response.json({
         say,
         mood: ctx.mood || "happy",
-        hologram: ctx.holograms.at(-1) || sniffHologram(say + " " + (history.at(-1)?.content || "")),
+        hologram: ctx.holograms.at(-1) || (await chooseHologram(userText, say, key)),
         steps: ctx.steps,
       });
     }
