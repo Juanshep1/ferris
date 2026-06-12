@@ -6,12 +6,30 @@ Star Wars-style holograms onto a holotable when you mention things: say
 "tornado" and a glowing cyan twister spins up; ask for numbers and you get a
 holo-chart; ask about space and the stars go to warp.
 
-His brain is a **Hermes** model (Nous Research) running through OpenRouter —
-the default is the **free** Hermes 3 405B, so a free OpenRouter key is all it
-takes. And because he lives on this machine, Ferris is fluent in
-[Vanta](https://github.com/Juanshep1/vanta) (the plain-English programming
-language) and [Harbor](https://github.com/Juanshep1/harbor) (the container
-engine written in it) — ask him to write Vanta and he'll project the code.
+His brain is a **Hermes agent** (Nous Research, via OpenRouter — default is the
+**free** Hermes 3 405B). Hermes doesn't just chat: it runs an **agent loop with
+real tools** and takes real actions, then answers. And because he lives on this
+machine, Ferris is fluent in [Vanta](https://github.com/Juanshep1/vanta) (the
+plain-English programming language) and
+[Harbor](https://github.com/Juanshep1/harbor) (the container engine written in
+it) — ask him to write Vanta and he'll actually run it.
+
+## The agent's tools
+
+Hermes can call these in a reasoning loop (chaining them as needed), and you
+see each action it takes in the log:
+
+- **`get_weather(city)`** — pulls **real live weather** from Open-Meteo (no key,
+  free). Mention a storm in your city and Ferris looks up the actual conditions
+  before projecting it.
+- **`run_vanta(code)`** — actually **executes Vanta** with the bundled
+  interpreter and reads the real output. Sandboxed: file/shell builtins are
+  blocked, with a 5-second timeout.
+- **`project_hologram(type, …)`** — puts something on the holotable.
+- **`set_mood(mood)`** — sets Ferris's face.
+
+If a model can't do tool-calling, Ferris falls back to a single structured
+reply so it still works.
 
 ## Run it
 

@@ -169,6 +169,12 @@ body::before {
   letter-spacing: 2px; color: var(--cyan); opacity: 0.75;
   margin-bottom: 4px;
 }
+.act-line {
+  align-self: flex-start;
+  font: 11px var(--mono); color: var(--muted);
+  padding: 2px 8px; opacity: 0.85;
+  border-left: 2px solid var(--cyan-dim);
+}
 .ask { display: flex; gap: 8px; padding: 10px; align-items: center; }
 .ask input {
   flex: 1; background: transparent; border: 0; outline: none;

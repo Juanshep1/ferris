@@ -1,114 +1,145 @@
-// FERRIS backend: relays the conversation to a Hermes model on OpenRouter
-// and returns Ferris's structured reply { say, mood, hologram }.
+// FERRIS backend — a real Hermes AGENT.
+//
+// Hermes reasons in a loop: it can call tools (get_weather, run_vanta,
+// project_hologram, set_mood), we run them, feed the results back, and it
+// keeps going until it gives a final spoken answer. If the chosen model can't
+// do tool-calling, we fall back to a single structured reply.
 
-import { FERRIS_SYSTEM } from "../../../lib/prompt";
+import { FERRIS_SYSTEM, JSON_FALLBACK } from "../../../lib/prompt";
+import { TOOLS, runTool, HOLO_TYPES } from "../../../lib/tools";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 const DEFAULT_MODEL = "nousresearch/hermes-3-llama-3.1-405b:free";
+const MAX_STEPS = 5;
+
+function orFetch(key, payload) {
+  return fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer " + key,
+      "HTTP-Referer": "https://github.com/Juanshep1",
+      "X-Title": "FERRIS",
+    },
+    body: JSON.stringify(payload),
+  }).then((r) => r.json());
+}
 
 function extractJson(text) {
-  // Hermes usually obeys, but be forgiving: find the first balanced {...}
   const start = text.indexOf("{");
   if (start === -1) return null;
-  let depth = 0, inStr = false, escaped = false;
+  let depth = 0, inStr = false, esc = false;
   for (let i = start; i < text.length; i++) {
     const c = text[i];
-    if (inStr) {
-      if (escaped) escaped = false;
-      else if (c === "\\") escaped = true;
-      else if (c === '"') inStr = false;
-      continue;
-    }
+    if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; continue; }
     if (c === '"') inStr = true;
     else if (c === "{") depth++;
-    else if (c === "}") {
-      depth--;
-      if (depth === 0) {
-        try { return JSON.parse(text.slice(start, i + 1)); }
-        catch { return null; }
-      }
+    else if (c === "}" && --depth === 0) {
+      try { return JSON.parse(text.slice(start, i + 1)); } catch { return null; }
     }
   }
   return null;
 }
 
-// keyword fallback so the holotable still lights up if the model free-texts
 function sniffHologram(text) {
-  const t = text.toLowerCase();
+  const t = (text || "").toLowerCase();
   if (/tornado|twister|cyclone/.test(t)) return { type: "tornado", title: "tornado", data: { intensity: 3 } };
-  if (/storm|thunder|lightning|rain|hurricane/.test(t)) return { type: "storm", title: "storm", data: { lightning: true } };
+  if (/storm|thunder|lightning|hurricane/.test(t)) return { type: "storm", title: "storm", data: { lightning: true } };
   if (/galaxy|space|star|warp|cosmos/.test(t)) return { type: "stars", title: "deep space", data: { warp: true } };
   if (/globe|earth|world|country|planet/.test(t)) return { type: "globe", title: "earth", data: {} };
-  if (/city|skyline|building|downtown/.test(t)) return { type: "city", title: "city", data: {} };
+  if (/\bcity|skyline|downtown/.test(t)) return { type: "city", title: "city", data: {} };
   return null;
+}
+
+function looksLikeNoTools(err) {
+  const m = (err?.message || "").toLowerCase();
+  return /tool|function.?call|not support|no endpoints/.test(m);
 }
 
 export async function POST(req) {
   let body;
-  try { body = await req.json(); }
-  catch { return Response.json({ error: "bad request" }, { status: 400 }); }
+  try { body = await req.json(); } catch { return Response.json({ error: "bad request" }, { status: 400 }); }
 
   const key = body.apiKey || process.env.OPENROUTER_API_KEY;
+  const model = body.model || DEFAULT_MODEL;
   if (!key) {
     return Response.json({
-      say: "I need an OpenRouter key to think! Click the gear and paste one (free models work) — openrouter.ai/keys.",
+      say: "I need an OpenRouter key to think! Click the gear and paste one — free Hermes works great. (openrouter.ai/keys)",
       mood: "sleepy",
-      hologram: { type: "text", title: "setup", data: { lines: ["NO API KEY", "settings (gear) →", "paste OpenRouter key", "free Hermes works!"] } },
-      offline: true,
+      hologram: { type: "text", title: "setup", data: { lines: ["NO API KEY", "open settings (gear)", "paste OpenRouter key", "free Hermes is fine"] } },
     });
   }
 
-  const messages = [
-    { role: "system", content: FERRIS_SYSTEM },
-    ...(Array.isArray(body.messages) ? body.messages.slice(-16) : []),
-  ];
+  const history = Array.isArray(body.messages) ? body.messages.slice(-16) : [];
+  const ctx = { holograms: [], mood: null, steps: [] };
 
+  // ---------------- agent loop with tools ----------------
+  let messages = [{ role: "system", content: FERRIS_SYSTEM }, ...history];
   try {
-    const resp = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer " + key,
-        "HTTP-Referer": "https://github.com/Juanshep1",
-        "X-Title": "FERRIS",
-      },
-      body: JSON.stringify({
-        model: body.model || DEFAULT_MODEL,
-        max_tokens: 1200,
-        temperature: 0.8,
-        messages,
-      }),
-    });
-    const data = await resp.json();
-    if (data.error) {
+    for (let step = 0; step < MAX_STEPS; step++) {
+      const data = await orFetch(key, {
+        model, max_tokens: 1200, temperature: 0.7,
+        tools: TOOLS, tool_choice: "auto", messages,
+      });
+      if (data.error) {
+        if (step === 0 && looksLikeNoTools(data.error)) return await fallback(key, model, history);
+        throw new Error(data.error.message || "provider error");
+      }
+      const msg = data.choices?.[0]?.message;
+      if (!msg) throw new Error("empty response");
+      messages.push(msg);
+
+      const calls = msg.tool_calls || [];
+      if (calls.length) {
+        for (const call of calls) {
+          let args = {};
+          try { args = JSON.parse(call.function.arguments || "{}"); } catch { /* tolerate */ }
+          const result = await runTool(call.function.name, args, ctx);
+          messages.push({ role: "tool", tool_call_id: call.id, name: call.function.name, content: JSON.stringify(result).slice(0, 4000) });
+        }
+        continue; // let Hermes reason over the results
+      }
+
+      // final answer
+      const say = (msg.content || "").trim() || "Done!";
       return Response.json({
-        say: "My uplink hiccuped: " + (data.error.message || "unknown error"),
-        mood: "alert",
-        hologram: null,
+        say,
+        mood: ctx.mood || "happy",
+        hologram: ctx.holograms.at(-1) || sniffHologram(say + " " + (history.at(-1)?.content || "")),
+        steps: ctx.steps,
       });
     }
-    const raw = data.choices?.[0]?.message?.content || "";
-    const parsed = extractJson(raw);
-    if (parsed && typeof parsed.say === "string") {
-      return Response.json({
-        say: parsed.say,
-        mood: parsed.mood || "happy",
-        hologram: parsed.hologram || null,
-        raw,
-      });
-    }
-    // model ignored the protocol — still be useful
+    // ran out of steps — answer with whatever we have
     return Response.json({
-      say: raw.trim().slice(0, 1200) || "…I blanked. Try me again?",
-      mood: "thinking",
-      hologram: sniffHologram(raw + " " + (body.messages?.at(-1)?.content || "")),
+      say: "I dug into that with my tools — ask me to wrap it up?",
+      mood: ctx.mood || "thinking",
+      hologram: ctx.holograms.at(-1) || null,
+      steps: ctx.steps,
     });
   } catch (err) {
-    return Response.json({
-      say: "I couldn't reach OpenRouter: " + String(err.message || err),
-      mood: "alert",
-      hologram: null,
+    if (looksLikeNoTools(err)) return await fallback(key, model, history);
+    return Response.json({ say: "My uplink hiccuped: " + String(err.message || err), mood: "alert", hologram: null });
+  }
+}
+
+// ---------------- fallback: one structured call, no tools ----------------
+async function fallback(key, model, history) {
+  try {
+    const data = await orFetch(key, {
+      model, max_tokens: 1000, temperature: 0.8,
+      messages: [{ role: "system", content: FERRIS_SYSTEM + JSON_FALLBACK }, ...history],
     });
+    if (data.error) return Response.json({ say: "My uplink hiccuped: " + data.error.message, mood: "alert", hologram: null });
+    const raw = data.choices?.[0]?.message?.content || "";
+    const parsed = extractJson(raw);
+    if (parsed?.say) {
+      const h = parsed.hologram && HOLO_TYPES.includes(parsed.hologram.type) ? parsed.hologram : null;
+      return Response.json({ say: parsed.say, mood: parsed.mood || "happy", hologram: h });
+    }
+    return Response.json({ say: raw.trim().slice(0, 1000) || "…I blanked. Try me again?", mood: "thinking", hologram: sniffHologram(raw + " " + (history.at(-1)?.content || "")) });
+  } catch (err) {
+    return Response.json({ say: "I couldn't reach OpenRouter: " + String(err.message || err), mood: "alert", hologram: null });
   }
 }

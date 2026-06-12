@@ -73,6 +73,7 @@ export default function Home() {
       });
       const data = await resp.json();
       const say = data.say || "…";
+      if (data.steps?.length) setLog((l) => [...l, { who: "act", text: "⚙ " + data.steps.join(" · ") }]);
       setLog((l) => [...l, { who: "ferris", text: say }]);
       setMessages((m) => [...m, { role: "assistant", content: data.raw || JSON.stringify(data) }]);
       setMood(data.mood || "happy");
@@ -166,12 +167,16 @@ export default function Home() {
                 write some <b>Vanta</b>.
               </div>
             )}
-            {log.map((m, i) => (
-              <div key={i} className={`bubble ${m.who}`}>
-                {m.who === "ferris" && <span className="tag">FERRIS</span>}
-                {m.text}
-              </div>
-            ))}
+            {log.map((m, i) =>
+              m.who === "act" ? (
+                <div key={i} className="act-line">{m.text}</div>
+              ) : (
+                <div key={i} className={`bubble ${m.who}`}>
+                  {m.who === "ferris" && <span className="tag">FERRIS</span>}
+                  {m.text}
+                </div>
+              )
+            )}
           </div>
           <form className="ask" onSubmit={(e) => { e.preventDefault(); send(); }}>
             <button type="button" className={`mic ${listening ? "live" : ""}`} onClick={toggleMic} title="Talk to Ferris">
